@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="pt"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PORTAL MOZ HOST</title>
+<style>
+:root{--bg:#0a0f1e;--card:#111a30;--line:#1e2a4a;--tx:#eef2ff;--mut:#8b98b8;--teal:#2dd4bf;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b}
+*{box-sizing:border-box}body{font:15px/1.6 system-ui;background:var(--bg);color:var(--tx);max-width:760px;margin:auto;padding:14px}
+a{color:#60a5fa}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+input,select,textarea{width:100%;margin:6px 0;border-radius:10px;border:1px solid var(--line);background:#0b1226;color:var(--tx);padding:10px;font:inherit}
+button{border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:700;cursor:pointer;width:100%;margin:4px 0}
+button.g{background:var(--teal);color:#04211d}button.t{background:#f59e0b;color:#1a1000}button.r{background:#ef4444;color:#fff}button.ok{background:var(--ok);color:#04170a}
+.row{display:flex;gap:8px}.row button{flex:1}.mut{color:var(--mut);font-size:13px}.hide{display:none}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}.tabs button{width:auto;padding:8px 12px;background:#1a2547;color:var(--tx)}
+.tabs button.on{background:var(--teal);color:#04211d}
+pre{background:#050a18;border:1px solid var(--line);border-radius:10px;padding:10px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+</style></head>
+<body>
+<h1>🌐 PORTAL MOZ HOST</h1>
+<div id="app">A carregar...</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+let T=localStorage.getItem('pmh_t')||'',CUR=null,TI={};
+async function api(p,o={}){const r=await fetch(p,{...o,headers:{...(o.body instanceof FormData?{}:{'Content-Type':'application/json'}),Authorization:'Bearer '+T,...(o.headers||{})},body:o.body instanceof FormData?o.body:JSON.stringify(o.body||{})});return r.json().catch(()=>({}));}
+function note(m){const e=document.createElement('div');e.textContent=m;e.style.cssText='position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#111a30;border:1px solid #2dd4bf;padding:10px 16px;border-radius:10px;z-index:99';document.body.append(e);setTimeout(()=>e.remove(),3000)}
+function cp(t){navigator.clipboard.writeText(t).then(()=>note('Copiado'))}
+
+// ---------- LOGIN ----------
+async function login(){
+  const u=$('lu').value,p=$('lp').value;
+  const r=await api('/api/login',{method:'POST',body:{user:u,pass:p}});
+  if(!r.t) return note(r.e||'Login falhou');
+  T=r.t;localStorage.setItem('pmh_t',T);home();
+}
+async function home(){
+  const r=await api('/api/servers');
+  if(r.e){T='';localStorage.removeItem('pmh_t');return showLogin();}
+  let h=`<div class="card"><b>Os teus servidores</b><div class="mut">Carrega num servidor para abrir o Console</div></div>`;
+  (r.servers||[]).forEach(s=>{
+    h+=`<div class="card"><b>${esc(s.name)}</b> ${s.online?'🟢 Online':'🔴 Parado'} <span class="mut">${s.ram}MB | expira ${new Date(s.expires).toLocaleDateString('pt-MZ')}</span><br><button class="g" onclick="openServer('${s.id}')">Abrir Console →</button></div>`;
+  });
+  h+=`<div class="card"><b>Criar servidor</b><input id="ns" placeholder="Nome do bot"><button class="g" onclick="mkServer()">Criar</button></div>`;
+  $('app').innerHTML=h;
+}
+function showLogin(){
+  $('app').innerHTML=`<div class="card"><b>Entrar</b><input id="lu" placeholder="Utilizador / Telefone"><input id="lp" type="password" placeholder="Senha"><button class="g" onclick="login()">Entrar</button></div>`;
+}
+async function mkServer(){
+  const r=await api('/api/servers',{method:'POST',body:{name:$('ns').value}});
+  if(r.e) return note(r.e); home();
+}
+
+// ---------- DETALHE / CONSOLE ----------
+async function openServer(id){
+  CUR=id;stopPolls();
+  const r=await api('/api/servers/'+id);
+  const s=r.server||r;if(!s) return home();
+  $('app').innerHTML=`
+  <button class="g" style="width:auto" onclick="home()">‹ Voltar</button>
+  <div class="card"><b style="font-size:18px">${esc(s.name)}</b> <span class="mut">${s.ram}MB</span><div class="mut">${esc(s.url||'')}</div></div>
+  <div class="tabs"><button id="dt0" class="on" onclick="dtab(0)">Console</button><button id="dt1" onclick="dtab(1)">Arquivos</button><button id="dt2" onclick="dtab(2)">Arranque</button></div>
+  <div id="d0">
+    <div class="card"><div class="row"><button class="ok" onclick="dact('${id}','start')">▶ Ligar / Ativar</button><button class="g" onclick="dact('${id}','restart')">↻ Reiniciar</button><button class="r" onclick="dact('${id}','stop')">■ Parar</button></div>
+    <div class="mut" style="text-align:center">Ao carregar em Ligar, o QR aparece sozinho em baixo. Não precisas escrever número.</div></div>
+    <div class="card"><b>📲 Ligar o WhatsApp pelo portal</b>
+      <div class="mut">Automático: ao carregar em Ligar, o QR aparece sozinho. Se quiseres forçar, usa aqui. O portal lê o formato e o número sozinho.</div>
+      <input id="wn${id}" placeholder="Só para CÓDIGO. Para QR deixa vazio - ele lê sozinho" inputmode="tel">
+      <select id="wf${id}"><option value="auto">Formato: automático (ele descobre)</option><option value="vertex">Vertex (pasta sessoes)</option><option value="portamoz">Porta Moz (data.json)</option><option value="single">Pantera Negra (auth.json)</option><option value="generic">Padrão (auth_info_baileys)</option></select>
+      <div class="row"><button class="t" onclick="waStart('${id}','code')">🔑 Gerar código</button><button class="g" onclick="waStart('${id}','qr')">📷 Gerar QR</button><button class="r" onclick="waCancel('${id}')">Cancelar</button></div>
+      <div id="wa${id}" class="hide" style="margin-top:10px"></div>
+    </div>
+    <div class="card"><b>Console</b><pre id="lp${id}">A carregar...</pre></div>
+  </div>
+  <div id="d1" class="hide"><div class="card"><b>Enviar ZIP do bot</b><input type="file" id="zf" accept=".zip"><button class="g" onclick="upl2('${id}')">Enviar e Ligar</button><div id="fl"></div></div></div>
+  <div id="d2" class="hide"><div class="card"><b>Arranque</b><div class="mut">Deixa vazio para ele descobrir sozinho (package.json → index.js).</div><input id="sc" placeholder="Comando ex: node index.js"><button class="g" onclick="saveCmd('${id}')">Guardar</button></div></div>`;
+  startLogs(id);waCheck(id);
+}
+function stopPolls(){for(const k in TI){clearInterval(TI[k]);delete TI[k]}}
+function dtab(n){[0,1,2].forEach(i=>{$('dt'+i).classList.toggle('on',i==n);$('d'+i).classList.toggle('hide',i!=n)});stopPolls();if(n==0)startLogs(CUR);if(n==1)files(CUR,'');}
+
+// ---------- LIGAR / ATIVAR - AUTOMÁTICO, MOSTRA QR SOZINHO ----------
+async function dact(i,a){
+  await api(`/api/servers/${i}/${a}`,{method:'POST'});
+  if(a==='stop'){ note('Parado'); return setTimeout(()=>refresh(i),1500); }
+  note('A ligar... já vou mostrar o QR sozinho, espera...');
+  setTimeout(()=>refresh(i),1500);
+  setTimeout(async()=>{
+    const st=await fetch(`/api/servers/${i}/wa/status`,{headers:{Authorization:'Bearer '+T}}).then(x=>x.json()).catch(()=>({}));
+    if(st && st.state==='saved') return note('Já estava ligado, sessão encontrada.');
+    if(st && st.active) return; // já está a gerar QR
+    const r=await api(`/api/servers/${i}/wa/start`,{method:'POST',body:{mode:'qr',number:'',format:'auto'}});
+    if(r.e) return note(r.e);
+    waShow(i,r);waPoll(i);
+    note('Escaneia o QR que apareceu em baixo 👇');
+  },3000);
+}
+async function refresh(i){const r=await api('/api/servers/'+i);if(r.server)openServer(i)}
+async function upl2(i){
+  const el=$('zf');if(!el.files[0])return;
+  const f=new FormData();f.append('zip',el.files[0]);
+  note('A enviar o bot...');
+  await api(`/api/servers/${i}/upload`,{method:'POST',body:f});
+  note('Bot enviado. A gerar QR sozinho...');
+  dtab(0);
+  setTimeout(async()=>{
+    const r=await api(`/api/servers/${i}/wa/start`,{method:'POST',body:{mode:'qr',number:'',format:'auto'}});
+    if(!r.e){waShow(i,r);waPoll(i);}
+  },2000);
+}
+async function files(i,p){const r=await api(`/api/servers/${i}/files?path=${encodeURIComponent(p||'')}`);$('fl').innerHTML='<pre>'+esc(JSON.stringify(r,null,2))+'</pre>'}
+async function saveCmd(i){await api(`/api/servers/${i}/startcmd`,{method:'POST',body:{cmd:$('sc').value}});note('Guardado')}
+
+// ---------- LOGS ----------
+function startLogs(i){if(TI['l'+i])return;const f=async()=>{try{const r=await fetch(`/api/servers/${i}/logs`,{headers:{Authorization:'Bearer '+T}}).then(x=>x.text());const e=$('lp'+i);if(e)e.textContent=r.slice(-8000)}catch{}};f();TI['l'+i]=setInterval(f,3000)}
+
+// ---------- WHATSAPP PELO PORTAL - NÚMERO OPCIONAL ----------
+async function waStart(i,mode){
+  const num=(($('wn'+i).value||'').replace(/\D/g,''));
+  if(mode==='code' && !num) return alert('Para CÓDIGO escreve o número com 258.\nPara QR deixa vazio e carrega em Gerar QR.');
+  const r=await api(`/api/servers/${i}/wa/start`,{method:'POST',body:{mode,number:num,format:$('wf'+i).value}});
+  if(r.e) return note(r.e);
+  waShow(i,r);waPoll(i);
+}
+async function waCancel(i){const r=await api(`/api/servers/${i}/wa/cancel`,{method:'POST'});waShow(i,r)}
+function waPoll(i){if(TI['w'+i])return;TI['w'+i]=setInterval(()=>waCheck(i),2000)}
+async function waCheck(i){try{const r=await fetch(`/api/servers/${i}/wa/status`,{headers:{Authorization:'Bearer '+T}}).then(x=>x.json());if(!r||!r.state)return;waShow(i,r);if(r.active)waPoll(i);else if(TI['w'+i]){clearInterval(TI['w'+i]);delete TI['w'+i]}}catch{}}
+function waShow(i,r){
+  const b=$('wa'+i);if(!b)return;b.textContent='';
+  if(!r||r.state==='idle'){b.classList.add('hide');return}
+  b.classList.remove('hide');
+  const mk=(t,s)=>{const e=document.createElement(t);if(s)e.style.cssText=s;return e},
+  line=(txt,s)=>{const e=mk('div',s||'margin:6px 0');e.textContent=txt;b.append(e);return e};
+  if(r.state==='starting')line('⏳ A ligar ao WhatsApp... (até 1 minuto)','font-weight:700');
+  if(r.state==='code'){
+    line('O teu código de conexão','color:var(--mut);font-size:13px;text-align:center');
+    line(r.code,'font-size:32px;font-weight:800;letter-spacing:3px;text-align:center;margin:6px 0');
+    const c=mk('button','width:auto;padding:6px 14px');c.className='g';c.textContent='Copiar código';c.onclick=()=>cp(r.code);b.append(c);
+    line('WhatsApp → Aparelhos conectados → Conectar um aparelho → Conectar com número de telefone → escreve o código.','color:var(--mut);font-size:13px');
+  }
+  if(r.state==='qr'&&r.qr){
+    const im=mk('img','max-width:100%;background:#fff;border-radius:8px;display:block;margin:6px auto');im.src=r.qr;b.append(im);
+    line('Escaneia: WhatsApp → Aparelhos conectados → Conectar um aparelho (o QR renova sozinho).','color:var(--mut);font-size:13px;text-align:center');
+  }
+  if(r.state==='linking')line('🔗 Ligado! A guardar a sessão...','font-weight:700;color:var(--ok)');
+  if(r.state==='saved'){
+    line('✅ Número '+r.number+' ligado e sessão guardada.','font-weight:700;color:var(--ok)');
+    line(r.result&&r.result.started?'O bot foi ligado automaticamente. Vê o Console.':'Carrega em ▶ Ligar para iniciar o bot.','color:var(--mut)');
+    refresh(i);
+  }
+  if(r.state==='error'){
+    line('❌ '+r.error,'font-weight:700;color:var(--bad)');
+    if(r.hint)line(r.hint,'color:var(--warn)');
+    if(r.error&&String(r.error).includes('405')) line('PARA. Não tentes de novo agora. Espera 2h e tenta só com QR.','font-weight:700;color:var(--warn)');
+  }
+  if(r.log&&r.log.length){const p=mk('pre','max-height:140px;margin-top:8px');p.textContent=r.log.join('\n');b.append(p)}
+}
+
+if(T) home(); else showLogin();
+</script></body></html>
